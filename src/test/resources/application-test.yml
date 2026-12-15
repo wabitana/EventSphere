@@ -1,0 +1,30 @@
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+springdoc:
+  swagger-ui:
+    enabled: false
+
+app:
+  frontend-url: http://localhost:5173
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+  payment:
+    sandbox:
+      enabled: true
+      webhook-secret: test-sandbox-webhook-secret-32-bytes
+  security:
+    jwt:
+      # Test-only deterministic key; never used outside test profile
+      secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWZvci1ldmVudHNwaGVyZS0yMDI2
+      access-expiration-seconds: 900
+      refresh-expiration-seconds: 604800
