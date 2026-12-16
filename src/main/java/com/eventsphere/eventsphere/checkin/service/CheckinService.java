@@ -1,8 +1,11 @@
 package com.eventsphere.eventsphere.checkin.service;
 
+import com.eventsphere.eventsphere.checkin.dto.AttendanceRecordResponse;
+import com.eventsphere.eventsphere.checkin.dto.AttendanceSheetResponse;
 import com.eventsphere.eventsphere.checkin.dto.AttendanceStatsResponse;
 import com.eventsphere.eventsphere.checkin.dto.CheckinLogResponse;
 import com.eventsphere.eventsphere.checkin.dto.CheckinVerifyResponse;
+import com.eventsphere.eventsphere.checkin.dto.TierAttendanceBreakdown;
 import com.eventsphere.eventsphere.checkin.dto.VerifyCheckinRequest;
 import com.eventsphere.eventsphere.checkin.entity.CheckinLog;
 import com.eventsphere.eventsphere.checkin.entity.CheckinResult;
@@ -29,6 +32,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -179,6 +186,87 @@ public class CheckinService {
         Event event = eventService.loadEvent(eventId);
         ensureAuthorized(actorId, actorRole, event);
         return computeStats(eventId);
+    }
+
+    @Transactional(readOnly = true)
+    public AttendanceSheetResponse getAttendanceSheet(UUID actorId, UserRole actorRole, UUID eventId) {
+        Event event = eventService.loadEvent(eventId);
+        ensureAuthorized(actorId, actorRole, event);
+
+        List<IssuedTicket> tickets = issuedTicketRepository.findByEventIdOrderByIssuedAtAsc(eventId);
+        Map<String, long[]> byTier = new LinkedHashMap<>();
+        List<AttendanceRecordResponse> records = new ArrayList<>(tickets.size());
+
+        for (IssuedTicket t : tickets) {
+            String tierName = t.getTicketType().getName();
+            long[] counts = byTier.computeIfAbsent(tierName, ignored -> new long[3]);
+            counts[0]++;
+            if (t.getStatus() == IssuedTicketStatus.USED) {
+                counts[1]++;
+            } else if (t.getStatus() == IssuedTicketStatus.VALID) {
+                counts[2]++;
+            }
+
+            records.add(new AttendanceRecordResponse(
+                    t.getId(),
+                    t.getTicketSerial(),
+                    t.getAttendee().getFullName(),
+                    t.getAttendee().getEmail(),
+                    tierName,
+                    t.getStatus(),
+                    t.getIssuedAt(),
+                    t.getCheckedInAt(),
+                    t.getCheckedInBy() != null ? t.getCheckedInBy().getFullName() : null
+            ));
+        }
+
+        List<TierAttendanceBreakdown> tierBreakdown = byTier.entrySet().stream().map(e -> {
+            long total = e.getValue()[0];
+            long used = e.getValue()[1];
+            long remaining = e.getValue()[2];
+            double rate = total == 0 ? 0.0 : Math.round((used * 10000.0) / total) / 100.0;
+            return new TierAttendanceBreakdown(e.getKey(), total, used, remaining, rate);
+        }).toList();
+
+        return new AttendanceSheetResponse(
+                event.getId(),
+                event.getTitle(),
+                event.getSlug(),
+                event.getTimezone(),
+                Instant.now(),
+                computeStats(eventId),
+                tierBreakdown,
+                records
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public AttendanceCsvExport exportAttendanceCsv(UUID actorId, UserRole actorRole, UUID eventId) {
+        AttendanceSheetResponse sheet = getAttendanceSheet(actorId, actorRole, eventId);
+        StringBuilder csv = new StringBuilder();
+        csv.append("Ticket Serial,Attendee Name,Attendee Email,Ticket Tier,Status,Issued At (UTC),Checked In At (UTC),Checked In By\n");
+        for (AttendanceRecordResponse r : sheet.records()) {
+            csv.append(csvEscape(r.ticketSerial())).append(',')
+                    .append(csvEscape(r.attendeeName())).append(',')
+                    .append(csvEscape(r.attendeeEmail())).append(',')
+                    .append(csvEscape(r.ticketTypeName())).append(',')
+                    .append(csvEscape(r.status().name())).append(',')
+                    .append(csvEscape(r.issuedAt() != null ? r.issuedAt().toString() : "")).append(',')
+                    .append(csvEscape(r.checkedInAt() != null ? r.checkedInAt().toString() : "")).append(',')
+                    .append(csvEscape(r.checkedInByName() != null ? r.checkedInByName() : ""))
+                    .append('\n');
+        }
+        return new AttendanceCsvExport(sheet.eventSlug(), csv.toString());
+    }
+
+    private String csvEscape(String value) {
+        if (value == null) {
+            return "\"\"";
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
+    public record AttendanceCsvExport(String eventSlug, String csvContent) {
     }
 
     private AttendanceStatsResponse computeStats(UUID eventId) {

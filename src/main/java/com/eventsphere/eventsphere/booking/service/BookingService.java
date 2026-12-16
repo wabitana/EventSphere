@@ -21,11 +21,13 @@ import com.eventsphere.eventsphere.common.repository.PlatformSettingRepository;
 import com.eventsphere.eventsphere.event.entity.Event;
 import com.eventsphere.eventsphere.event.entity.EventStatus;
 import com.eventsphere.eventsphere.event.service.EventService;
+import com.eventsphere.eventsphere.promo.service.PromoCodeService;
 import com.eventsphere.eventsphere.ticket.entity.TicketCategoryType;
 import com.eventsphere.eventsphere.ticket.entity.TicketType;
 import com.eventsphere.eventsphere.ticket.service.TicketInventoryService;
 import com.eventsphere.eventsphere.user.entity.User;
 import com.eventsphere.eventsphere.user.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -65,6 +67,7 @@ public class BookingService {
     private final TicketInventoryService ticketInventoryService;
     private final BookingMapper bookingMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final PromoCodeService promoCodeService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public BookingService(
@@ -76,6 +79,21 @@ public class BookingService {
             BookingMapper bookingMapper,
             ApplicationEventPublisher eventPublisher
     ) {
+        this(bookingRepository, userRepository, platformSettingRepository, eventService,
+                ticketInventoryService, bookingMapper, eventPublisher, null);
+    }
+
+    @Autowired
+    public BookingService(
+            BookingRepository bookingRepository,
+            UserRepository userRepository,
+            PlatformSettingRepository platformSettingRepository,
+            EventService eventService,
+            TicketInventoryService ticketInventoryService,
+            BookingMapper bookingMapper,
+            ApplicationEventPublisher eventPublisher,
+            PromoCodeService promoCodeService
+    ) {
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.platformSettingRepository = platformSettingRepository;
@@ -83,6 +101,7 @@ public class BookingService {
         this.ticketInventoryService = ticketInventoryService;
         this.bookingMapper = bookingMapper;
         this.eventPublisher = eventPublisher;
+        this.promoCodeService = promoCodeService;
     }
 
     @Transactional
@@ -144,6 +163,17 @@ public class BookingService {
             booking.addItem(item);
         }
 
+        BigDecimal discountAmount = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+        if (request.promoCode() != null && !request.promoCode().isBlank() && promoCodeService != null) {
+            PromoCodeService.AppliedPromo applied = promoCodeService.applyPromoForUpdate(
+                    event.getId(), request.promoCode(), grossAmount, now
+            );
+            booking.setPromoCode(applied.code());
+            discountAmount = applied.discountAmount();
+            grossAmount = grossAmount.subtract(discountAmount).max(BigDecimal.ZERO).setScale(4, RoundingMode.HALF_UP);
+        }
+        booking.setDiscountAmount(discountAmount);
+
         BigDecimal feeAmount = calculatePlatformFee(grossAmount);
         BigDecimal netAmount = grossAmount.subtract(feeAmount).setScale(4, RoundingMode.HALF_UP);
 
@@ -151,7 +181,7 @@ public class BookingService {
         booking.setPlatformFeeAmount(feeAmount);
         booking.setNetAmount(netAmount);
 
-        if (grossAmount.compareTo(BigDecimal.ZERO) == 0 && allFreeTiers) {
+        if (grossAmount.compareTo(BigDecimal.ZERO) == 0 && (allFreeTiers || discountAmount.compareTo(BigDecimal.ZERO) > 0)) {
             booking.setStatus(BookingStatus.CONFIRMED);
             booking.setConfirmedAt(now);
             booking.setExpiresAt(null);
@@ -197,6 +227,63 @@ public class BookingService {
         eventService.loadOwnedEvent(organizerId, eventId);
         Page<Booking> page = bookingRepository.findByEventIdOrderByCreatedAtDesc(eventId, pageable);
         return PagedResponse.from(page.map(bookingMapper::toSummary));
+    }
+
+    @Transactional(readOnly = true)
+    public String exportOrganizerBookingsCsv(UUID organizerId, UUID eventId) {
+        eventService.loadOwnedEvent(organizerId, eventId);
+        StringBuilder csv = new StringBuilder("Booking Ref,Attendee,Email,Status,Promo Code,Discount,Gross,Fee,Net,Currency,Confirmed At,Created At\n");
+        for (Booking b : bookingRepository.findByEventIdOrderByCreatedAtDesc(eventId, Pageable.ofSize(2000))) {
+            csv.append(b.getBookingReference()).append(',')
+                    .append(csvEscape(b.getAttendee().getFullName())).append(',')
+                    .append(csvEscape(b.getAttendee().getEmail())).append(',')
+                    .append(b.getStatus().name()).append(',')
+                    .append(csvEscape(b.getPromoCode())).append(',')
+                    .append(b.getDiscountAmount()).append(',')
+                    .append(b.getGrossAmount()).append(',')
+                    .append(b.getPlatformFeeAmount()).append(',')
+                    .append(b.getNetAmount()).append(',')
+                    .append(b.getCurrency()).append(',')
+                    .append(b.getConfirmedAt() != null ? b.getConfirmedAt().toString() : "").append(',')
+                    .append(b.getCreatedAt() != null ? b.getCreatedAt().toString() : "")
+                    .append('\n');
+        }
+        return csv.toString();
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<BookingSummaryResponse> listAllBookingsForAdmin(Pageable pageable) {
+        return PagedResponse.from(bookingRepository.findAll(pageable).map(bookingMapper::toSummary));
+    }
+
+    @Transactional
+    public BookingDetailResponse cancelBookingAsAdmin(UUID bookingId, String reason) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        if (booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getStatus() == BookingStatus.EXPIRED
+                || booking.getStatus() == BookingStatus.REFUNDED) {
+            throw new ConflictException("Booking cannot be cancelled in its current status: " + booking.getStatus());
+        }
+        Instant now = Instant.now();
+        boolean wasConfirmed = booking.getStatus() == BookingStatus.CONFIRMED;
+        booking.setStatus(BookingStatus.CANCELLED);
+        booking.setCancelledAt(now);
+        booking.setCancellationReason(trimToNull(reason));
+        booking.setExpiresAt(null);
+        ticketInventoryService.releaseTickets(extractQuantities(booking));
+        Booking saved = bookingRepository.save(booking);
+        if (wasConfirmed) {
+            eventPublisher.publishEvent(new BookingCancelledEvent(
+                    saved.getId(), saved.getEvent().getId(), saved.getAttendee().getId()
+            ));
+        }
+        return bookingMapper.toDetail(saved);
+    }
+
+    private String csvEscape(String v) {
+        if (v == null) return "\"\"";
+        return "\"" + v.replace("\"", "\"\"") + "\"";
     }
 
     @Transactional

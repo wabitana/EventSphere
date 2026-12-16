@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CheckCircle2, UserPlus } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, UserPlus } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import type { ApiResponse, RegisterResponse } from '../../types/api';
 
@@ -31,6 +31,7 @@ type RegisterFormValues = z.infer<typeof registerSchema>;
 export function RegisterPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [registered, setRegistered] = useState<RegisterResponse | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -153,13 +154,44 @@ export function RegisterPage() {
             <label htmlFor="password" className="block text-sm font-medium text-slate-700">
               Password
             </label>
-            <input
-              id="password"
-              type="password"
-              {...register('password')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
+            <div className="relative mt-1">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                {...register('password')}
+                className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-10 text-sm"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password.message}</p>}
+            {(() => {
+              const pw = watch('password') || '';
+              if (!pw) return null;
+              let score = 0;
+              if (pw.length >= 8) score++;
+              if (/[A-Z]/.test(pw)) score++;
+              if (/[0-9]/.test(pw)) score++;
+              if (/[^A-Za-z0-9]/.test(pw)) score++;
+              const labels = ['Weak', 'Fair', 'Good', 'Strong', 'Enterprise Strong'];
+              const colors = ['bg-rose-500', 'bg-amber-500', 'bg-yellow-500', 'bg-emerald-500', 'bg-emerald-600'];
+              return (
+                <div className="mt-2 space-y-1">
+                  <div className="grid grid-cols-4 gap-1">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div key={idx} className={`h-1 rounded-full ${idx < score ? colors[score] : 'bg-slate-200'}`} />
+                    ))}
+                  </div>
+                  <p className="text-[11px] font-medium text-slate-500">Password strength: {labels[score]}</p>
+                </div>
+              );
+            })()}
           </div>
 
           {accountType === 'ORGANIZER' && (

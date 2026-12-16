@@ -50,6 +50,8 @@ public class BookingMapper {
                 booking.getGrossAmount(),
                 booking.getPlatformFeeAmount(),
                 booking.getNetAmount(),
+                booking.getPromoCode(),
+                booking.getDiscountAmount(),
                 booking.getCurrency(),
                 booking.getExpiresAt(),
                 booking.getConfirmedAt(),

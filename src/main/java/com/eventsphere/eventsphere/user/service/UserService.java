@@ -3,8 +3,11 @@ package com.eventsphere.eventsphere.user.service;
 import com.eventsphere.eventsphere.auth.repository.RefreshTokenRepository;
 import com.eventsphere.eventsphere.common.dto.PagedResponse;
 import com.eventsphere.eventsphere.common.exception.BadRequestException;
+import com.eventsphere.eventsphere.common.exception.ConflictException;
 import com.eventsphere.eventsphere.common.exception.ResourceNotFoundException;
 import com.eventsphere.eventsphere.common.exception.UnauthorizedException;
+import com.eventsphere.eventsphere.user.dto.AdminCreateUserRequest;
+import com.eventsphere.eventsphere.user.dto.AdminUpdateUserRequest;
 import com.eventsphere.eventsphere.user.dto.ChangePasswordRequest;
 import com.eventsphere.eventsphere.user.dto.OrganizerProfileResponse;
 import com.eventsphere.eventsphere.user.dto.UpdateProfileRequest;
@@ -80,11 +83,175 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public PagedResponse<UserSummaryResponse> listUsers(UserRole roleFilter, Pageable pageable) {
-        Page<User> page = roleFilter == null
-                ? userRepository.findAll(pageable)
-                : userRepository.findByRole(roleFilter, pageable);
+        return searchUsersForAdmin(roleFilter, null, null, pageable);
+    }
 
+    @Transactional(readOnly = true)
+    public PagedResponse<UserSummaryResponse> searchUsersForAdmin(
+            UserRole roleFilter,
+            UserStatus statusFilter,
+            String search,
+            Pageable pageable
+    ) {
+        String normalizedSearch = search == null ? "" : search.trim();
+        if (statusFilter == null && normalizedSearch.isEmpty()) {
+            Page<User> page = roleFilter == null
+                    ? userRepository.findAll(pageable)
+                    : userRepository.findByRole(roleFilter, pageable);
+            return PagedResponse.from(page.map(this::toSummaryWithOrganizerStatus));
+        }
+        Page<User> page = userRepository.searchAdminUsers(roleFilter, statusFilter, normalizedSearch, pageable);
         return PagedResponse.from(page.map(this::toSummaryWithOrganizerStatus));
+    }
+
+    @Transactional
+    public UserSummaryResponse createUserAsAdmin(AdminCreateUserRequest request) {
+        String normalizedEmail = request.email().trim().toLowerCase();
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            throw new ConflictException("An account with this email already exists");
+        }
+        Instant now = Instant.now();
+        User user = new User();
+        user.setFullName(request.fullName().trim());
+        user.setEmail(normalizedEmail);
+        user.setPhone(trimToNull(request.phone()));
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
+        user.setRole(request.role());
+        user.setStatus(request.activeAndVerified() ? UserStatus.ACTIVE : UserStatus.PENDING_VERIFICATION);
+        user.setEmailVerified(request.activeAndVerified());
+        user.setEmailVerifiedAt(request.activeAndVerified() ? now : null);
+        User saved = userRepository.save(user);
+
+        if (saved.getRole() == UserRole.ORGANIZER) {
+            OrganizerProfile profile = new OrganizerProfile();
+            profile.setUser(saved);
+            profile.setOrganizationName(
+                    (request.organizationName() != null && !request.organizationName().isBlank())
+                            ? request.organizationName().trim()
+                            : saved.getFullName() + " Events"
+            );
+            profile.setContactEmail(saved.getEmail());
+            profile.setContactPhone(saved.getPhone());
+            profile.setApprovalStatus(request.activeAndVerified() ? OrganizerApprovalStatus.APPROVED : OrganizerApprovalStatus.PENDING);
+            organizerProfileRepository.save(profile);
+        }
+
+        return toSummaryWithOrganizerStatus(saved);
+    }
+
+    @Transactional
+    public UserSummaryResponse updateUserAsAdmin(UUID adminUserId, UUID targetUserId, AdminUpdateUserRequest request) {
+        User target = loadUser(targetUserId);
+        String newEmail = request.email().trim().toLowerCase();
+        if (!target.getEmail().equalsIgnoreCase(newEmail) && userRepository.existsByEmailIgnoreCase(newEmail)) {
+            throw new ConflictException("Another account already uses this email");
+        }
+        if (adminUserId.equals(targetUserId) && (request.role() != UserRole.SUPER_ADMIN || request.status() != UserStatus.ACTIVE)) {
+            throw new BadRequestException("Administrators cannot demote or suspend their own account");
+        }
+        if (target.getRole() == UserRole.SUPER_ADMIN && request.role() != UserRole.SUPER_ADMIN
+                && userRepository.countByRole(UserRole.SUPER_ADMIN) <= 1) {
+            throw new BadRequestException("Cannot remove the last SUPER_ADMIN role");
+        }
+
+        target.setFullName(request.fullName().trim());
+        target.setEmail(newEmail);
+        target.setPhone(trimToNull(request.phone()));
+        target.setRole(request.role());
+        target.setStatus(request.status());
+        target.setEmailVerified(request.emailVerified());
+        if (request.emailVerified() && target.getEmailVerifiedAt() == null) {
+            target.setEmailVerifiedAt(Instant.now());
+        }
+        if (request.status() == UserStatus.SUSPENDED) {
+            refreshTokenRepository.revokeAllForUser(targetUserId, Instant.now());
+        } else {
+            target.setFailedLoginAttempts(0);
+            target.setLockedUntil(null);
+        }
+        return toSummaryWithOrganizerStatus(userRepository.save(target));
+    }
+
+    @Transactional
+    public void deleteUserAsAdmin(UUID adminUserId, UUID targetUserId) {
+        if (adminUserId.equals(targetUserId)) {
+            throw new BadRequestException("Administrators cannot delete their own account");
+        }
+        User target = loadUser(targetUserId);
+        if (target.getRole() == UserRole.SUPER_ADMIN && userRepository.countByRole(UserRole.SUPER_ADMIN) <= 1) {
+            throw new BadRequestException("Cannot delete the last SUPER_ADMIN account");
+        }
+        refreshTokenRepository.revokeAllForUser(targetUserId, Instant.now());
+        userRepository.delete(target);
+    }
+
+    @Transactional
+    public void resetUserPasswordAsAdmin(UUID targetUserId, String newPassword) {
+        User target = loadUser(targetUserId);
+        target.setPasswordHash(passwordEncoder.encode(newPassword));
+        target.setFailedLoginAttempts(0);
+        target.setLockedUntil(null);
+        userRepository.save(target);
+        refreshTokenRepository.revokeAllForUser(targetUserId, Instant.now());
+    }
+
+    @Transactional
+    public UserSummaryResponse verifyAndUnlockUserAsAdmin(UUID targetUserId) {
+        User target = loadUser(targetUserId);
+        target.setEmailVerified(true);
+        if (target.getEmailVerifiedAt() == null) {
+            target.setEmailVerifiedAt(Instant.now());
+        }
+        target.setStatus(UserStatus.ACTIVE);
+        target.setFailedLoginAttempts(0);
+        target.setLockedUntil(null);
+        return toSummaryWithOrganizerStatus(userRepository.save(target));
+    }
+
+    @Transactional
+    public int bulkUpdateStatusAsAdmin(UUID adminUserId, java.util.List<UUID> userIds, UserStatus status) {
+        if (status != UserStatus.ACTIVE && status != UserStatus.SUSPENDED) {
+            throw new BadRequestException("Bulk status only supports ACTIVE or SUSPENDED");
+        }
+        int updated = 0;
+        for (UUID uid : userIds) {
+            if (adminUserId.equals(uid)) continue;
+            userRepository.findById(uid).ifPresent(u -> {
+                u.setStatus(status);
+                if (status == UserStatus.ACTIVE) {
+                    u.setFailedLoginAttempts(0);
+                    u.setLockedUntil(null);
+                } else {
+                    refreshTokenRepository.revokeAllForUser(u.getId(), Instant.now());
+                }
+                userRepository.save(u);
+            });
+            updated++;
+        }
+        return updated;
+    }
+
+    @Transactional(readOnly = true)
+    public String exportUsersCsv() {
+        StringBuilder csv = new StringBuilder("ID,Full Name,Email,Phone,Role,Status,Email Verified,2FA Enabled,Created At\n");
+        for (User u : userRepository.findAll()) {
+            csv.append(u.getId()).append(',')
+                    .append(csvEscape(u.getFullName())).append(',')
+                    .append(csvEscape(u.getEmail())).append(',')
+                    .append(csvEscape(u.getPhone())).append(',')
+                    .append(u.getRole().name()).append(',')
+                    .append(u.getStatus().name()).append(',')
+                    .append(u.isEmailVerified()).append(',')
+                    .append(u.isTwoFactorEnabled()).append(',')
+                    .append(u.getCreatedAt() != null ? u.getCreatedAt().toString() : "")
+                    .append('\n');
+        }
+        return csv.toString();
+    }
+
+    private String csvEscape(String val) {
+        if (val == null) return "\"\"";
+        return "\"" + val.replace("\"", "\"\"") + "\"";
     }
 
     @Transactional

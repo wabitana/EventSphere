@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RotateCcw } from 'lucide-react';
+import { Download, RotateCcw } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import { formatCurrency, formatEventDate } from '../../lib/format';
 import type { ApiResponse, BookingSummary, PagedResponse, Payment } from '../../types/api';
@@ -41,11 +41,38 @@ export function EventBookingsPage() {
     onError: (err) => setActionMsg(getApiErrorMessage(err)),
   });
 
+  const exportCsv = async () => {
+    if (!eventId) return;
+    try {
+      setActionMsg(null);
+      const res = await apiClient.get<Blob>(`/organizer/events/${eventId}/bookings/export`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `event-${eventId}-bookings.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionMsg(getApiErrorMessage(err));
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Event Bookings</h1>
-        <p className="text-sm text-slate-600">Inspect reservations, gross/fee/net amounts, and issue refunds.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Event Bookings</h1>
+          <p className="text-sm text-slate-600">Inspect reservations, gross/fee/net amounts, and issue refunds.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void exportCsv()}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <Download className="h-4 w-4" /> Export Bookings CSV
+        </button>
       </div>
 
       {actionMsg && <p className="rounded-lg bg-slate-100 p-3 text-sm text-slate-800">{actionMsg}</p>}

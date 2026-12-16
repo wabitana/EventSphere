@@ -6,6 +6,8 @@ import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import type { ApiResponse, Category, EventSummary, PagedResponse } from '../../types/api';
 import { EventCard } from '../../components/events/EventCard';
 import { EmptyState, ErrorState, LoadingState, PaginationControls } from '../../components/ui/Feedback';
+import { useBatchEventEngagements } from '../../hooks/useBatchEventEngagements';
+import { useBatchEventEnterpriseMeta } from '../../hooks/useBatchEventEnterpriseMeta';
 
 export function DiscoverEventsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -17,6 +19,9 @@ export function DiscoverEventsPage() {
   const [minPrice, setMinPrice] = useState(searchParams.get('minPrice') || '');
   const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
   const [startFrom, setStartFrom] = useState(searchParams.get('startFrom') || '');
+  const [formatFilter, setFormatFilter] = useState(searchParams.get('format') || '');
+  const [languageFilter, setLanguageFilter] = useState('');
+  const [sortBy, setSortBy] = useState<'SOONEST' | 'POPULAR' | 'PRICE_LOW'>('SOONEST');
 
   const categoriesQuery = useQuery({
     queryKey: ['categories', 'active'],
@@ -45,6 +50,9 @@ export function DiscoverEventsPage() {
     },
   });
 
+  const { engagements, updateEngagement } = useBatchEventEngagements(eventsQuery.data?.content);
+  const metaMap = useBatchEventEnterpriseMeta(eventsQuery.data?.content);
+
   const resetFilters = () => {
     setQ('');
     setCategorySlug('');
@@ -52,9 +60,29 @@ export function DiscoverEventsPage() {
     setMinPrice('');
     setMaxPrice('');
     setStartFrom('');
+    setFormatFilter('');
+    setLanguageFilter('');
+    setSortBy('SOONEST');
     setPage(0);
     setSearchParams({});
   };
+
+  const displayedEvents = [...(eventsQuery.data?.content ?? [])]
+    .filter((ev) => {
+      const m = metaMap[ev.id];
+      if (formatFilter && m && m.eventFormat !== formatFilter) return false;
+      if (languageFilter && m && m.eventLanguage !== languageFilter) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'POPULAR') {
+        return (metaMap[b.id]?.viewsCount ?? 0) - (metaMap[a.id]?.viewsCount ?? 0);
+      }
+      if (sortBy === 'PRICE_LOW') {
+        return (a.minTicketPrice ?? Number.MAX_SAFE_INTEGER) - (b.minTicketPrice ?? Number.MAX_SAFE_INTEGER);
+      }
+      return new Date(a.startAt).getTime() - new Date(b.startAt).getTime();
+    });
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -157,6 +185,40 @@ export function DiscoverEventsPage() {
             />
           </div>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs">
+          <select value={formatFilter} onChange={(e) => setFormatFilter(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5">
+            <option value="">All Formats</option>
+            <option value="IN_PERSON">In-Person</option>
+            <option value="VIRTUAL">Virtual / Online</option>
+            <option value="HYBRID">Hybrid</option>
+          </select>
+          <select value={languageFilter} onChange={(e) => setLanguageFilter(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5">
+            <option value="">All Languages</option>
+            <option value="en">English</option>
+            <option value="am">Amharic</option>
+            <option value="fr">French</option>
+            <option value="es">Spanish</option>
+            <option value="ar">Arabic</option>
+            <option value="de">German</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              setMaxPrice(maxPrice === '0' ? '' : '0');
+              setPage(0);
+            }}
+            className={`rounded-lg border px-2.5 py-1.5 font-semibold ${
+              maxPrice === '0' ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-300 bg-white text-slate-700'
+            }`}
+          >
+            Free Events Only
+          </button>
+          <select value={sortBy} onChange={(e) => setSortBy(e.target.value as 'SOONEST' | 'POPULAR' | 'PRICE_LOW')} className="ml-auto rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-medium">
+            <option value="SOONEST">Sort: Upcoming Soonest</option>
+            <option value="POPULAR">Sort: Most Viewed</option>
+            <option value="PRICE_LOW">Sort: Lowest Price</option>
+          </select>
+        </div>
       </div>
 
       <div className="mt-8">
@@ -172,8 +234,14 @@ export function DiscoverEventsPage() {
         ) : (
           <>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {eventsQuery.data.content.map((ev) => (
-                <EventCard key={ev.id} event={ev} />
+              {displayedEvents.map((ev) => (
+                <EventCard
+                  key={ev.id}
+                  event={ev}
+                  engagement={engagements[ev.id]}
+                  meta={metaMap[ev.id]}
+                  onEngagementChange={updateEngagement}
+                />
               ))}
             </div>
             <PaginationControls

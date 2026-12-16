@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserPlus, UserX } from 'lucide-react';
+import { MessageCircle, UserPlus, UserX } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import type { ApiResponse, StaffAssignment } from '../../types/api';
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../../components/ui/Feedback';
+import { QuickChatDrawer, type QuickChatTarget } from '../../components/chat/QuickChatDrawer';
 
 export function StaffManagementPage() {
   const { eventId } = useParams<{ eventId: string }>();
@@ -14,6 +15,7 @@ export function StaffManagementPage() {
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [chatTarget, setChatTarget] = useState<QuickChatTarget | null>(null);
 
   const query = useQuery({
     queryKey: ['organizer', 'staff', eventId],
@@ -88,8 +90,23 @@ export function StaffManagementPage() {
                 <p className="font-semibold text-slate-900">{s.staffFullName}</p>
                 <p className="text-xs text-slate-500">{s.staffEmail}</p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <StatusBadge status={s.active ? 'ACTIVE' : 'SUSPENDED'} />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChatTarget({
+                      targetUserId: s.staffUserId,
+                      recipientName: s.staffFullName,
+                      recipientRoleLabel: 'Event Staff',
+                      eventId,
+                      subject: 'Event Gate Staff Coordination',
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> Chat
+                </button>
                 {s.active && (
                   <button
                     type="button"
@@ -104,6 +121,8 @@ export function StaffManagementPage() {
           ))}
         </div>
       )}
+
+      <QuickChatDrawer target={chatTarget} onClose={() => setChatTarget(null)} />
     </div>
   );
 }

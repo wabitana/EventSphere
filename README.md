@@ -64,3 +64,20 @@ See [docs/architecture.md](docs/architecture.md) for the full modular monolith a
    - Frontend is served via Nginx on `http://localhost` (proxying `/api/` and `/ws/` to the backend container).
    - Backend healthcheck runs at `GET /actuator/health`.
 
+## Enterprise, Social, Real-Time & International Extensions (`V5`–`V9`)
+
+- **QR Attendance & Live Polls**: Organizer camera/manual QR gate scanner (`jsqr` + WebSocket live stats), CSV attendance exports, live audience polls, event sponsors, downloadable resources (ticket-holder gated), and attendee networking directory.
+- **Social Engagement & Real-Time Direct Chat**: Likes, nested Comments & Replies, multi-channel Share, Saved Bookmarks, and WebSocket STOMP (`/ws`) + REST direct messaging between Organizers, Attendees, Event Staff, and Super Admins.
+- **Internationalization & Multi-Currency**: 6 UI languages (`en`, `am`, `fr`, `es`, `ar` with RTL layout, `de`), indicative currency conversion (`ETB`, `USD`, `EUR`, `GBP`, `KES`, `AED`, `CAD`), light/dark mode, and Hybrid/Virtual gated streams.
+- **Account Security & Governance**: Email OTP & TOTP Authenticator 2FA, 30+ persisted account settings, password eye toggles, contact support inbox, Admin/Organizer batch & individual email broadcasts, full Admin User CRUD, organizer multi-rail payouts (`TELEBIRR`, `CBE_BANK`, `CHAPA_BANK`, `SWIFT_IBAN`, `WISE`, `STRIPE_EXPRESS`, `PAYPAL`), and immutable system audit logs.
+
+## CI/CD (GitHub Actions + GHCR)
+
+Configured in [ci-cd.yml](.github/workflows/ci-cd.yml) and [dependabot.yml](.github/dependabot.yml):
+
+- **`backend-ci`**: Runs `./mvnw -B verify` on JDK 21 (92 tests including Flyway `V1`–`V9` schema parity & Testcontainers PostgreSQL).
+- **`frontend-ci`**: Runs `npm ci`, `npm run typecheck`, `npm test`, and `npm run build` on Node 22.
+- **`docker-build-and-smoke`**: Validates `compose.yaml` and builds multi-stage backend & frontend Docker images.
+- **`publish-ghcr-cd`**: Automatically publishes `eventsphere-backend` and `eventsphere-frontend` images to GitHub Container Registry (`ghcr.io`) on pushes to `main` (and supports optional webhook deployment via `ENABLE_AUTO_DEPLOY=true` + `DEPLOY_WEBHOOK_URL`).
+
+

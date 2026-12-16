@@ -56,4 +56,13 @@ public class User extends BaseEntity {
 
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
+
+    @Column(name = "two_factor_enabled", nullable = false)
+    private boolean twoFactorEnabled = false;
+
+    @Column(name = "two_factor_method", nullable = false, length = 30)
+    private String twoFactorMethod = "EMAIL_OTP";
+
+    @Column(name = "two_factor_secret", length = 128)
+    private String twoFactorSecret;
 }

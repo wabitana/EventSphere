@@ -7,6 +7,18 @@ public record AuthTokensResponse(
         String refreshToken,
         String tokenType,
         long expiresInSeconds,
-        UserSummaryResponse user
+        UserSummaryResponse user,
+        boolean twoFactorRequired,
+        String challengeToken,
+        String twoFactorMethod
 ) {
+    public AuthTokensResponse(
+            String accessToken,
+            String refreshToken,
+            String tokenType,
+            long expiresInSeconds,
+            UserSummaryResponse user
+    ) {
+        this(accessToken, refreshToken, tokenType, expiresInSeconds, user, false, null, null);
+    }
 }

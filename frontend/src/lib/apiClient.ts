@@ -41,6 +41,10 @@ async function performSingleFlightRefresh(): Promise<string | null> {
     .post<ApiResponse<AuthTokensResponse>>(`${API_BASE_URL}/auth/refresh`, { refreshToken })
     .then((res) => {
       const tokens = res.data.data;
+      if (!tokens.accessToken || !tokens.refreshToken) {
+        tokenStorage.clear();
+        return null;
+      }
       tokenStorage.setTokens(tokens.accessToken, tokens.refreshToken);
       return tokens.accessToken;
     })

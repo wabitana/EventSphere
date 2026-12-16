@@ -92,4 +92,34 @@ public class Event extends BaseEntity {
 
     @Column(name = "moderated_at")
     private Instant moderatedAt;
+
+    @Column(name = "event_format", nullable = false, length = 20)
+    private String eventFormat = "IN_PERSON";
+
+    @Column(name = "stream_url", length = 500)
+    private String streamUrl;
+
+    @Column(name = "stream_platform", length = 60)
+    private String streamPlatform;
+
+    @Column(name = "event_language", nullable = false, length = 32)
+    private String eventLanguage = "en";
+
+    @Column(name = "age_restriction", nullable = false, length = 32)
+    private String ageRestriction = "ALL_AGES";
+
+    @Column(name = "dress_code", length = 80)
+    private String dressCode;
+
+    @Column(name = "tags", length = 500)
+    private String tags;
+
+    @Column(name = "refund_policy", columnDefinition = "TEXT")
+    private String refundPolicy;
+
+    @Column(name = "accessibility_notes", columnDefinition = "TEXT")
+    private String accessibilityNotes;
+
+    @Column(name = "views_count", nullable = false)
+    private long viewsCount = 0L;
 }

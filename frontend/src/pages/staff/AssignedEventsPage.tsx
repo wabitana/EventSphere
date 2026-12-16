@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { History, QrCode } from 'lucide-react';
+import { History, MessageCircle, QrCode } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import { formatEventDate } from '../../lib/format';
 import type { ApiResponse, EventSummary } from '../../types/api';
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../../components/ui/Feedback';
+import { QuickChatDrawer, type QuickChatTarget } from '../../components/chat/QuickChatDrawer';
 
 export function AssignedEventsPage() {
+  const [chatTarget, setChatTarget] = useState<QuickChatTarget | null>(null);
   const query = useQuery({
     queryKey: ['checkin', 'assigned-events'],
     queryFn: async () => (await apiClient.get<ApiResponse<EventSummary[]>>('/checkin/assigned-events')).data.data,
@@ -39,7 +42,7 @@ export function AssignedEventsPage() {
               <p className="mt-1 text-xs text-slate-500">
                 {formatEventDate(ev.startAt, ev.timezone)} &middot; {ev.venue.name}
               </p>
-              <div className="mt-4 flex gap-2">
+              <div className="mt-4 flex flex-wrap gap-2">
                 <Link
                   to={`/staff/events/${ev.id}/scanner`}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
@@ -52,11 +55,28 @@ export function AssignedEventsPage() {
                 >
                   <History className="h-3.5 w-3.5" /> History
                 </Link>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChatTarget({
+                      organizerId: ev.organizerId,
+                      recipientName: ev.organizerName,
+                      recipientRoleLabel: 'Organizer',
+                      eventId: ev.id,
+                      subject: ev.title,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> Chat Organizer
+                </button>
               </div>
             </div>
           ))}
         </div>
       )}
+
+      <QuickChatDrawer target={chatTarget} onClose={() => setChatTarget(null)} />
     </div>
   );
 }

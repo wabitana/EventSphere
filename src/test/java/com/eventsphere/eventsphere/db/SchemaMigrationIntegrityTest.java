@@ -63,14 +63,41 @@ class SchemaMigrationIntegrityTest {
                 "checkin_logs",
                 "reviews",
                 "notifications",
-                "platform_settings"
+                "platform_settings",
+                "event_bookmarks",
+                "event_waitlist_entries",
+                "promo_codes",
+                "organizer_follows",
+                "event_sessions",
+                "event_faqs",
+                "event_announcements",
+                "ticket_transfers",
+                "auth_two_factor_challenges",
+                "user_account_settings",
+                "contact_messages",
+                "uploaded_media",
+                "email_broadcasts",
+                "event_expenses",
+                "event_likes",
+                "event_comments",
+                "event_shares",
+                "chat_conversations",
+                "chat_messages",
+                "event_sponsors",
+                "event_polls",
+                "event_poll_options",
+                "event_poll_votes",
+                "event_resources",
+                "organizer_payout_requests",
+                "event_networking_profiles",
+                "audit_logs"
         );
 
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(Entity.class));
 
         Set<BeanDefinition> candidates = scanner.findCandidateComponents("com.eventsphere.eventsphere");
-        assertThat(candidates).hasSize(20);
+        assertThat(candidates).hasSize(47);
 
         for (BeanDefinition bd : candidates) {
             Class<?> entityClass = Class.forName(bd.getBeanClassName());

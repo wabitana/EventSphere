@@ -15,8 +15,12 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 @RestController
@@ -85,5 +90,30 @@ public class AdminEventController {
     ) {
         EventDetailResponse updated = eventService.setFeatured(id, request.featured());
         return ResponseEntity.ok(ApiResponse.ok("Featured status updated", updated));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @Operation(summary = "Cancel an event as Super Admin")
+    public ResponseEntity<ApiResponse<EventDetailResponse>> cancelEvent(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.ok("Event cancelled", eventService.cancelEventAsAdmin(id)));
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete an unbooked/cancelled draft event as Super Admin")
+    public ResponseEntity<ApiResponse<Void>> deleteEvent(@PathVariable UUID id) {
+        eventService.deleteEventAsAdmin(id);
+        return ResponseEntity.ok(ApiResponse.ok("Event deleted", null));
+    }
+
+    @GetMapping(value = "/export", produces = "text/csv")
+    @Operation(summary = "Export all platform events to CSV")
+    public ResponseEntity<byte[]> exportEventsCsv() {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename("eventsphere-events.csv").build().toString()
+                )
+                .body(eventService.exportEventsCsv().getBytes(StandardCharsets.UTF_8));
     }
 }

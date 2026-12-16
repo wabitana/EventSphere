@@ -11,6 +11,8 @@ public interface EventStaffAssignmentRepository extends JpaRepository<EventStaff
 
     List<EventStaffAssignment> findByEventId(UUID eventId);
 
+    List<EventStaffAssignment> findByEventIdAndActiveTrue(UUID eventId);
+
     List<EventStaffAssignment> findByStaffUserIdAndActiveTrue(UUID staffUserId);
 
     Optional<EventStaffAssignment> findByEventIdAndStaffUserId(UUID eventId, UUID staffUserId);

@@ -8,10 +8,13 @@ import com.eventsphere.eventsphere.auth.dto.RegisterRequest;
 import com.eventsphere.eventsphere.auth.dto.RegisterResponse;
 import com.eventsphere.eventsphere.auth.dto.ResendVerificationRequest;
 import com.eventsphere.eventsphere.auth.dto.ResetPasswordRequest;
+import com.eventsphere.eventsphere.auth.dto.VerifyTwoFactorRequest;
 import com.eventsphere.eventsphere.auth.entity.AuthActionToken;
 import com.eventsphere.eventsphere.auth.entity.AuthActionTokenType;
+import com.eventsphere.eventsphere.auth.entity.AuthTwoFactorChallenge;
 import com.eventsphere.eventsphere.auth.entity.RefreshToken;
 import com.eventsphere.eventsphere.auth.repository.AuthActionTokenRepository;
+import com.eventsphere.eventsphere.auth.repository.AuthTwoFactorChallengeRepository;
 import com.eventsphere.eventsphere.auth.repository.RefreshTokenRepository;
 import com.eventsphere.eventsphere.common.exception.BadRequestException;
 import com.eventsphere.eventsphere.common.exception.ConflictException;
@@ -27,23 +30,27 @@ import com.eventsphere.eventsphere.user.entity.UserRole;
 import com.eventsphere.eventsphere.user.entity.UserStatus;
 import com.eventsphere.eventsphere.user.mapper.UserMapper;
 import com.eventsphere.eventsphere.user.repository.OrganizerProfileRepository;
+import com.eventsphere.eventsphere.user.repository.UserAccountSettingsRepository;
 import com.eventsphere.eventsphere.user.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Core authentication service implementing registration, email verification, BCrypt login,
- * JWT issuance, refresh token rotation with reuse detection, and password reset.
+ * Core authentication service implementing registration, email verification,
+ * BCrypt login,
+ * JWT issuance, refresh token rotation with reuse detection, and password
+ * reset.
  */
 @Service
 public class AuthService {
-
     private final UserRepository userRepository;
     private final OrganizerProfileRepository organizerProfileRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -57,6 +64,10 @@ public class AuthService {
     private final AuthSecurityStateService securityStateService;
     private final UserMapper userMapper;
     private final AppProperties appProperties;
+    private final AuthTwoFactorChallengeRepository twoFactorChallengeRepository;
+    private final TotpService totpService;
+    private final UserAccountSettingsRepository accountSettingsRepository;
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public AuthService(
             UserRepository userRepository,
@@ -71,8 +82,30 @@ public class AuthService {
             AuthEmailDispatcher emailDispatcher,
             AuthSecurityStateService securityStateService,
             UserMapper userMapper,
-            AppProperties appProperties
-    ) {
+            AppProperties appProperties) {
+        this(userRepository, organizerProfileRepository, refreshTokenRepository, authActionTokenRepository,
+                platformSettingRepository, passwordEncoder, jwtService, tokenCryptoService, rateLimiter,
+                emailDispatcher, securityStateService, userMapper, appProperties, null, null, null);
+    }
+
+    @Autowired
+    public AuthService(
+            UserRepository userRepository,
+            OrganizerProfileRepository organizerProfileRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            AuthActionTokenRepository authActionTokenRepository,
+            PlatformSettingRepository platformSettingRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            TokenCryptoService tokenCryptoService,
+            AuthRateLimiter rateLimiter,
+            AuthEmailDispatcher emailDispatcher,
+            AuthSecurityStateService securityStateService,
+            UserMapper userMapper,
+            AppProperties appProperties,
+            AuthTwoFactorChallengeRepository twoFactorChallengeRepository,
+            TotpService totpService,
+            UserAccountSettingsRepository accountSettingsRepository) {
         this.userRepository = userRepository;
         this.organizerProfileRepository = organizerProfileRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -86,6 +119,9 @@ public class AuthService {
         this.securityStateService = securityStateService;
         this.userMapper = userMapper;
         this.appProperties = appProperties;
+        this.twoFactorChallengeRepository = twoFactorChallengeRepository;
+        this.totpService = totpService;
+        this.accountSettingsRepository = accountSettingsRepository;
     }
 
     @Transactional
@@ -135,8 +171,7 @@ public class AuthService {
         String rawVerificationToken = issueActionToken(
                 savedUser,
                 AuthActionTokenType.EMAIL_VERIFICATION,
-                appProperties.getSecurity().getEmailVerificationTtlSeconds()
-        );
+                appProperties.getSecurity().getEmailVerificationTtlSeconds());
         emailDispatcher.sendVerificationEmail(savedUser, rawVerificationToken);
 
         return new RegisterResponse(
@@ -144,8 +179,7 @@ public class AuthService {
                 savedUser.getEmail(),
                 savedUser.getRole(),
                 savedUser.getStatus(),
-                true
-        );
+                true);
     }
 
     @Transactional
@@ -182,8 +216,7 @@ public class AuthService {
                     String rawToken = issueActionToken(
                             user,
                             AuthActionTokenType.EMAIL_VERIFICATION,
-                            appProperties.getSecurity().getEmailVerificationTtlSeconds()
-                    );
+                            appProperties.getSecurity().getEmailVerificationTtlSeconds());
                     emailDispatcher.sendVerificationEmail(user, rawToken);
                 });
     }
@@ -215,10 +248,82 @@ public class AuthService {
 
         user.setFailedLoginAttempts(0);
         user.setLockedUntil(null);
+
+        if (user.isTwoFactorEnabled() && twoFactorChallengeRepository != null) {
+            return startTwoFactorChallenge(user, now);
+        }
+
         user.setLastLoginAt(now);
         userRepository.save(user);
+        sendLoginAlertIfEnabled(user, clientIp, userAgent);
 
         return issueTokenPair(user, UUID.randomUUID(), clientIp, userAgent, now);
+    }
+
+    @Transactional
+    public AuthTokensResponse verifyTwoFactor(VerifyTwoFactorRequest request, String clientIp, String userAgent) {
+        Instant now = Instant.now();
+        String challengeHash = tokenCryptoService.sha256Hex(request.challengeToken().trim());
+        AuthTwoFactorChallenge challenge = twoFactorChallengeRepository.findByChallengeTokenHash(challengeHash)
+                .orElseThrow(() -> new UnauthorizedException("Invalid or expired two-factor challenge"));
+
+        if (challenge.getUsedAt() != null || challenge.getExpiresAt().isBefore(now)) {
+            throw new UnauthorizedException("Two-factor challenge has expired");
+        }
+        if (challenge.getAttempts() >= 5) {
+            throw new TooManyRequestsException("Too many invalid two-factor attempts; please sign in again");
+        }
+
+        User user = challenge.getUser();
+        boolean valid;
+        if ("TOTP".equalsIgnoreCase(challenge.getMethod())) {
+            valid = totpService != null && totpService.verifyCode(user.getTwoFactorSecret(), request.code());
+        } else {
+            String presentedHash = tokenCryptoService.sha256Hex(request.code().trim());
+            valid = presentedHash.equals(challenge.getOtpCodeHash());
+        }
+
+        if (!valid) {
+            challenge.setAttempts(challenge.getAttempts() + 1);
+            twoFactorChallengeRepository.save(challenge);
+            throw new UnauthorizedException("Invalid verification code");
+        }
+
+        challenge.setUsedAt(now);
+        twoFactorChallengeRepository.save(challenge);
+
+        user.setLastLoginAt(now);
+        userRepository.save(user);
+        sendLoginAlertIfEnabled(user, clientIp, userAgent);
+        return issueTokenPair(user, UUID.randomUUID(), clientIp, userAgent, now);
+    }
+
+    private AuthTokensResponse startTwoFactorChallenge(User user, Instant now) {
+        String method = user.getTwoFactorMethod() != null ? user.getTwoFactorMethod() : "EMAIL_OTP";
+        String rawChallenge = tokenCryptoService.generateOpaqueToken();
+
+        AuthTwoFactorChallenge challenge = new AuthTwoFactorChallenge();
+        challenge.setUser(user);
+        challenge.setChallengeTokenHash(tokenCryptoService.sha256Hex(rawChallenge));
+        challenge.setMethod(method);
+        challenge.setExpiresAt(now.plusSeconds(300));
+
+        if (!"TOTP".equalsIgnoreCase(method)) {
+            String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
+            challenge.setOtpCodeHash(tokenCryptoService.sha256Hex(otp));
+            emailDispatcher.sendTwoFactorOtpEmail(user, otp);
+        }
+
+        twoFactorChallengeRepository.save(challenge);
+        return new AuthTokensResponse(null, null, null, 0, null, true, rawChallenge, method);
+    }
+
+    private void sendLoginAlertIfEnabled(User user, String clientIp, String userAgent) {
+        if (accountSettingsRepository == null)
+            return;
+        accountSettingsRepository.findByUserId(user.getId())
+                .filter(s -> s.isNotifyOnLogin())
+                .ifPresent(s -> emailDispatcher.sendLoginAlertEmail(user, clientIp, userAgent));
     }
 
     @Transactional
@@ -269,8 +374,8 @@ public class AuthService {
     @Transactional
     public void logout(String rawRefreshToken) {
         String hash = tokenCryptoService.sha256Hex(rawRefreshToken);
-        refreshTokenRepository.findByTokenHash(hash).ifPresent(token ->
-                refreshTokenRepository.revokeFamily(token.getFamilyId(), Instant.now()));
+        refreshTokenRepository.findByTokenHash(hash)
+                .ifPresent(token -> refreshTokenRepository.revokeFamily(token.getFamilyId(), Instant.now()));
     }
 
     @Transactional
@@ -288,8 +393,7 @@ public class AuthService {
                     String rawToken = issueActionToken(
                             user,
                             AuthActionTokenType.PASSWORD_RESET,
-                            appProperties.getSecurity().getPasswordResetTtlSeconds()
-                    );
+                            appProperties.getSecurity().getPasswordResetTtlSeconds());
                     emailDispatcher.sendPasswordResetEmail(user, rawToken);
                 });
     }
@@ -323,8 +427,7 @@ public class AuthService {
             UUID familyId,
             String clientIp,
             String userAgent,
-            Instant now
-    ) {
+            Instant now) {
         String rawRefresh = tokenCryptoService.generateOpaqueToken();
         RefreshToken refreshToken = new RefreshToken();
         refreshToken.setUser(user);
@@ -351,8 +454,7 @@ public class AuthService {
                 rawRefresh,
                 "Bearer",
                 appProperties.getSecurity().getJwt().getAccessExpirationSeconds(),
-                userMapper.toSummary(user, organizerStatus)
-        );
+                userMapper.toSummary(user, organizerStatus));
     }
 
     private String issueActionToken(User user, AuthActionTokenType tokenType, long ttlSeconds) {

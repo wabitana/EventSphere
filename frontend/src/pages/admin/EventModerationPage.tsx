@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Star, X } from 'lucide-react';
+import { Check, Download, Star, Trash2, X, XCircle } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import { formatEventDate } from '../../lib/format';
 import type { ApiResponse, EventStatus, EventSummary, PagedResponse } from '../../types/api';
@@ -47,6 +47,38 @@ export function EventModerationPage() {
     onError: (err) => setErrMsg(getApiErrorMessage(err)),
   });
 
+  const cancelMutation = useMutation({
+    mutationFn: async (id: string) => {
+      setErrMsg(null);
+      await apiClient.post(`/admin/events/${id}/cancel`);
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin', 'events'] }),
+    onError: (err) => setErrMsg(getApiErrorMessage(err)),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      setErrMsg(null);
+      await apiClient.delete(`/admin/events/${id}`);
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin', 'events'] }),
+    onError: (err) => setErrMsg(getApiErrorMessage(err)),
+  });
+
+  const handleExportCsv = async () => {
+    try {
+      const res = await apiClient.get<Blob>('/admin/events/export', { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'eventsphere-events.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrMsg(getApiErrorMessage(err));
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -54,19 +86,28 @@ export function EventModerationPage() {
           <h1 className="text-2xl font-bold text-slate-900">Event Moderation</h1>
           <p className="text-sm text-slate-600">Approve submitted events and curate featured listings.</p>
         </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
-            setPage(0);
-          }}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-        >
-          <option value="">All Statuses</option>
-          {(['PENDING_APPROVAL', 'PUBLISHED', 'DRAFT', 'REJECTED', 'CANCELLED'] as EventStatus[]).map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-        </select>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleExportCsv()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </button>
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(0);
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">All Statuses</option>
+            {(['PENDING_APPROVAL', 'PUBLISHED', 'DRAFT', 'REJECTED', 'CANCELLED'] as EventStatus[]).map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {errMsg && <div className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{errMsg}</div>}
@@ -111,16 +152,36 @@ export function EventModerationPage() {
                   </>
                 )}
                 {ev.status === 'PUBLISHED' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => featureMutation.mutate({ id: ev.id, featured: !ev.featured })}
+                      className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                        ev.featured
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'border border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Star className="h-3.5 w-3.5" /> {ev.featured ? 'Featured' : 'Feature'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => cancelMutation.mutate(ev.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> Cancel
+                    </button>
+                  </>
+                )}
+                {ev.status !== 'PUBLISHED' && (
                   <button
                     type="button"
-                    onClick={() => featureMutation.mutate({ id: ev.id, featured: !ev.featured })}
-                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                      ev.featured
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'border border-slate-300 text-slate-700 hover:bg-slate-50'
-                    }`}
+                    onClick={() => {
+                      if (window.confirm(`Delete event "${ev.title}"?`)) deleteMutation.mutate(ev.id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                   >
-                    <Star className="h-3.5 w-3.5" /> {ev.featured ? 'Featured' : 'Feature'}
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
                   </button>
                 )}
               </div>

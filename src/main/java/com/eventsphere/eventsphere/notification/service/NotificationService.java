@@ -161,6 +161,18 @@ public class NotificationService {
         notificationRepository.markAllReadForUser(userId, Instant.now());
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void notifyUser(
+            User recipient,
+            String type,
+            String title,
+            String message,
+            String referenceType,
+            UUID referenceId
+    ) {
+        notifyAndEmail(recipient, type, title, message, referenceType, referenceId);
+    }
+
     private void notifyAndEmail(
             User recipient,
             String type,

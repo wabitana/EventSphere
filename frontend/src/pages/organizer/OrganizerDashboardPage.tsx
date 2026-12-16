@@ -79,6 +79,25 @@ export function OrganizerDashboardPage() {
         />
       </div>
 
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Link to="/organizer/events/new" className="rounded-xl border border-slate-200 bg-white p-4 text-sm hover:border-indigo-300">
+          <p className="font-bold text-slate-900">Launch New Event</p>
+          <p className="mt-0.5 text-xs text-slate-500">In-person, Virtual &amp; Hybrid formats.</p>
+        </Link>
+        <Link to="/organizer/payouts" className="rounded-xl border border-slate-200 bg-white p-4 text-sm hover:border-indigo-300">
+          <p className="font-bold text-slate-900">Payouts &amp; Settlements</p>
+          <p className="mt-0.5 text-xs text-slate-500">Withdraw net ticket revenue worldwide.</p>
+        </Link>
+        <Link to="/organizer/messages" className="rounded-xl border border-slate-200 bg-white p-4 text-sm hover:border-indigo-300">
+          <p className="font-bold text-slate-900">Direct Chat Inbox</p>
+          <p className="mt-0.5 text-xs text-slate-500">Reply to attendees &amp; event staff live.</p>
+        </Link>
+        <Link to="/organizer/notifications" className="rounded-xl border border-slate-200 bg-white p-4 text-sm hover:border-indigo-300">
+          <p className="font-bold text-slate-900">Batch Email Broadcasts</p>
+          <p className="mt-0.5 text-xs text-slate-500">Email tiers, waitlists, or attendees.</p>
+        </Link>
+      </div>
+
       <div className="rounded-2xl border border-slate-200 bg-white p-6">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">

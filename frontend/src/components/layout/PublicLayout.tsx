@@ -1,13 +1,40 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { CalendarDays, LogOut, Menu, Ticket, User as UserIcon, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarDays, LogOut, Menu, MessageCircle, Search, Ticket, User as UserIcon, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { portalHomeForRole } from '../auth/RouteGuards';
+import { apiClient } from '../../lib/apiClient';
+import { subscribeStompTopic } from '../../lib/stompClient';
+import type { ApiResponse, ChatUnreadCount } from '../../types/api';
+import { useOptionalPreferences } from '../../context/PreferencesContext';
+import { messagesHomeForRole, portalHomeForRole } from '../auth/RouteGuards';
+import { CommandPalette } from '../search/CommandPalette';
+import { InternationalToolbar } from '../ui/InternationalToolbar';
 
 export function PublicLayout() {
   const { user, isAuthenticated, logout } = useAuth();
+  const prefs = useOptionalPreferences();
+  const t = prefs?.t ?? ((_k: string, fb?: string) => fb || '');
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const unreadQuery = useQuery({
+    queryKey: ['chat', 'unread-count', user?.id],
+    enabled: Boolean(isAuthenticated && user?.id),
+    refetchInterval: 20000,
+    queryFn: async () => (await apiClient.get<ApiResponse<ChatUnreadCount>>('/chat/unread-count')).data.data,
+  });
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) return;
+    return subscribeStompTopic(`/topic/chat/user/${user.id}`, () => {
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'unread-count'] });
+    });
+  }, [isAuthenticated, user?.id, queryClient]);
+
+  const unreadCount = unreadQuery.data?.unreadMessages ?? 0;
 
   const navLinks = [
     { to: '/events', label: 'Discover Events' },
@@ -18,7 +45,7 @@ export function PublicLayout() {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/');
+    navigate('/login', { replace: true, state: null });
   };
 
   return (
@@ -48,9 +75,31 @@ export function PublicLayout() {
             ))}
           </nav>
 
-          <div className="hidden items-center gap-3 md:flex">
+          <div className="hidden items-center gap-2.5 md:flex">
+            <InternationalToolbar compact />
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>{t('common.quickSearch', 'Quick Search')}</span>
+              <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-400 ring-1 ring-slate-200">Ctrl K</kbd>
+            </button>
             {isAuthenticated && user ? (
               <>
+                <Link
+                  to={messagesHomeForRole(user.role)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <MessageCircle className="h-4 w-4 text-indigo-600" />
+                  <span>Chat</span>
+                  {unreadCount > 0 && (
+                    <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      {unreadCount}
+                    </span>
+                  )}
+                </Link>
                 <Link
                   to={portalHomeForRole(user.role)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
@@ -109,8 +158,19 @@ export function PublicLayout() {
                 </Link>
               ))}
               <div className="mt-2 border-t border-slate-100 pt-3">
+                <div className="mb-3">
+                  <InternationalToolbar />
+                </div>
                 {isAuthenticated && user ? (
                   <div className="flex flex-col gap-2">
+                    <Link
+                      to={messagesHomeForRole(user.role)}
+                      onClick={() => setMobileOpen(false)}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Messages {unreadCount > 0 ? `(${unreadCount})` : ''}</span>
+                    </Link>
                     <Link
                       to={portalHomeForRole(user.role)}
                       onClick={() => setMobileOpen(false)}
@@ -163,15 +223,19 @@ export function PublicLayout() {
             <CalendarDays className="h-4 w-4 text-indigo-600" />
             <span>EventSphere Platform</span>
           </div>
-          <div className="flex gap-6">
-            <Link to="/events" className="hover:text-slate-900">Events</Link>
-            <Link to="/categories" className="hover:text-slate-900">Categories</Link>
-            <Link to="/about" className="hover:text-slate-900">About</Link>
-            <Link to="/contact" className="hover:text-slate-900">Contact</Link>
+          <div className="flex flex-wrap items-center gap-4">
+            <InternationalToolbar compact />
+            <div className="flex gap-6">
+              <Link to="/events" className="hover:text-slate-900">Events</Link>
+              <Link to="/categories" className="hover:text-slate-900">Categories</Link>
+              <Link to="/about" className="hover:text-slate-900">About</Link>
+              <Link to="/contact" className="hover:text-slate-900">Contact</Link>
+            </div>
           </div>
           <p>&copy; {new Date().getFullYear()} EventSphere. All rights reserved.</p>
         </div>
       </footer>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

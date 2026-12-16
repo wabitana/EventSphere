@@ -19,6 +19,8 @@ public interface IssuedTicketRepository extends JpaRepository<IssuedTicket, UUID
 
     Page<IssuedTicket> findByEventIdOrderByIssuedAtDesc(UUID eventId, Pageable pageable);
 
+    List<IssuedTicket> findByEventIdOrderByIssuedAtAsc(UUID eventId);
+
     List<IssuedTicket> findByBookingId(UUID bookingId);
 
     Optional<IssuedTicket> findByQrTokenHash(String qrTokenHash);

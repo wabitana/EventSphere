@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PlusCircle } from 'lucide-react';
+import { Copy, PlusCircle, QrCode } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import { formatEventDate } from '../../lib/format';
 import type { ApiResponse, EventSummary, PagedResponse } from '../../types/api';
@@ -112,8 +112,17 @@ export function ManageEventsPage() {
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 text-xs font-semibold">
+                <Link to={`/organizer/events/${ev.id}/edit`} className="rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200">
+                  Edit Event
+                </Link>
+                <Link to={`/organizer/events/${ev.id}/attendance`} className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-indigo-700 hover:bg-indigo-100">
+                  <QrCode className="h-3.5 w-3.5" /> QR Attendance &amp; Scan
+                </Link>
                 <Link to={`/organizer/events/${ev.id}/tickets`} className="rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200">
                   Ticket Tiers
+                </Link>
+                <Link to={`/organizer/events/${ev.id}/extras`} className="rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200">
+                  Promos, Agenda &amp; FAQs
                 </Link>
                 <Link to={`/organizer/events/${ev.id}/bookings`} className="rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200">
                   Bookings
@@ -124,6 +133,19 @@ export function ManageEventsPage() {
                 <Link to={`/organizer/events/${ev.id}/staff`} className="rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200">
                   Staff Management
                 </Link>
+                <Link to={`/organizer/events/${ev.id}/finance`} className="rounded-lg bg-emerald-50 px-3 py-1.5 text-emerald-700 hover:bg-emerald-100">
+                  Budget &amp; Profit
+                </Link>
+                <Link to={`/organizer/notifications?eventId=${ev.id}`} className="rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200">
+                  Email Attendees
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => actionMutation.mutate({ method: 'post', path: `/organizer/events/${ev.id}/clone` })}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200"
+                >
+                  <Copy className="h-3.5 w-3.5" /> Clone Draft
+                </button>
               </div>
             </div>
           ))}

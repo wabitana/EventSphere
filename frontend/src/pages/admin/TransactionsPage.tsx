@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import { formatCurrency, formatEventDate } from '../../lib/format';
 import type { ApiResponse, PagedResponse, Payment } from '../../types/api';
@@ -29,11 +29,35 @@ export function TransactionsPage() {
     onError: (err) => setMsg(getApiErrorMessage(err)),
   });
 
+  const handleExportCsv = async () => {
+    setMsg(null);
+    try {
+      const res = await apiClient.get<Blob>('/admin/payments/export', { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'eventsphere-transactions.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setMsg(getApiErrorMessage(err));
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Transactions</h1>
-        <p className="text-sm text-slate-600">Monitor payment attempts, fees, refunds, and gateway reconciliation.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Transactions</h1>
+          <p className="text-sm text-slate-600">Monitor payment attempts, fees, refunds, and gateway reconciliation.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleExportCsv()}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <Download className="h-4 w-4" /> Export Ledger CSV
+        </button>
       </div>
 
       {msg && <p className="rounded-lg bg-slate-100 p-3 text-sm text-slate-800">{msg}</p>}

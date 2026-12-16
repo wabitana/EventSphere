@@ -95,6 +95,17 @@ public class CategoryService {
         return categoryMapper.toResponse(categoryRepository.save(category));
     }
 
+    @Transactional
+    public void deleteCategory(UUID id) {
+        Category category = findCategory(id);
+        try {
+            categoryRepository.delete(category);
+            categoryRepository.flush();
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new ConflictException("Cannot delete category because events are currently assigned to it; disable it instead.");
+        }
+    }
+
     public Category findCategory(UUID id) {
         return categoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Category not found"));

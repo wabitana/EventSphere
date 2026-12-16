@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
 import type { ApiResponse, Category, EventDetail, PagedResponse, Venue } from '../../types/api';
+import { ImageUploadField } from '../../components/ui/ImageUploadField';
 
 export function CreateEventPage() {
   const navigate = useNavigate();
@@ -169,8 +170,11 @@ export function CreateEventPage() {
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-sm font-medium text-slate-700">Cover Image URL (optional)</label>
-            <input value={coverImageUrl} onChange={(e) => setCoverImageUrl(e.target.value)} placeholder="https://..." className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <ImageUploadField
+              label="Cover Image (Upload PNG/JPG/WEBP or Paste URL)"
+              value={coverImageUrl}
+              onChange={setCoverImageUrl}
+            />
           </div>
         </div>
 

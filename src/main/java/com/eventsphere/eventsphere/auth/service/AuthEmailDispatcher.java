@@ -70,6 +70,36 @@ public class AuthEmailDispatcher {
         sendMail(user.getId().toString(), user.getEmail(), "Reset your EventSphere password", body);
     }
 
+    public void sendTwoFactorOtpEmail(User user, String otpCode) {
+        String body = """
+                Hello %s,
+
+                Your EventSphere two-factor verification code is: %s
+
+                This code expires in 5 minutes. Never share this code with anyone.
+                """.formatted(user.getFullName(), otpCode);
+
+        sendMail(user.getId().toString(), user.getEmail(), "Your EventSphere 2FA Verification Code", body);
+    }
+
+    public void sendLoginAlertEmail(User user, String clientIp, String userAgent) {
+        String body = """
+                Hello %s,
+
+                A new sign-in to your EventSphere account succeeded.
+                IP Address: %s
+                Device/Browser: %s
+
+                If this was not you, sign out of all sessions and reset your password immediately.
+                """.formatted(
+                user.getFullName(),
+                clientIp != null ? clientIp : "Unknown",
+                userAgent != null ? userAgent : "Unknown"
+        );
+
+        sendMail(user.getId().toString(), user.getEmail(), "New Sign-In to Your EventSphere Account", body);
+    }
+
     private void sendMail(String userId, String recipientEmail, String subject, String body) {
         if (!appProperties.getMail().isEnabled()) {
             log.debug("Mail delivery disabled; skipped sending '{}' for user {}", subject, userId);

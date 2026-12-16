@@ -88,23 +88,32 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/login",
+                                "/api/v1/auth/verify-2fa",
                                 "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/verify-email",
                                 "/api/v1/auth/resend-verification",
                                 "/api/v1/auth/forgot-password",
-                                "/api/v1/auth/reset-password"
+                                "/api/v1/auth/reset-password",
+                                "/api/v1/contact"
                         ).permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/categories/**",
                                 "/api/v1/venues/**",
                                 "/api/v1/events/**",
-                                "/api/v1/reviews/event/**"
+                                "/api/v1/reviews/event/**",
+                                "/api/v1/public/organizers/**",
+                                "/api/v1/organizers/*/followers/count",
+                                "/api/v1/uploads/*"
                         ).permitAll()
                         .requestMatchers(
                                 HttpMethod.POST,
-                                "/api/v1/payments/webhooks/**"
+                                "/api/v1/payments/webhooks/**",
+                                "/api/v1/events/interactions/batch",
+                                "/api/v1/events/*/interactions/share",
+                                "/api/v1/events/enterprise/batch",
+                                "/api/v1/events/*/view"
                         ).permitAll()
                         .requestMatchers("/api/v1/organizer/**").hasRole("ORGANIZER")
                         .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")

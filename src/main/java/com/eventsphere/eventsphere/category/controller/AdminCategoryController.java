@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,5 +69,12 @@ public class AdminCategoryController {
                 "Category status updated",
                 categoryService.updateCategoryStatus(id, request.active())
         ));
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete an unused category")
+    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable UUID id) {
+        categoryService.deleteCategory(id);
+        return ResponseEntity.ok(ApiResponse.ok("Category deleted", null));
     }
 }

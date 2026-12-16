@@ -3,12 +3,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, CalendarCheck2, QrCode, Search, ShieldCheck } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../lib/apiClient';
+import { useOptionalPreferences } from '../../context/PreferencesContext';
 import type { ApiResponse, Category, EventSummary, PagedResponse } from '../../types/api';
 import { EventCard } from '../../components/events/EventCard';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/Feedback';
+import { useBatchEventEngagements } from '../../hooks/useBatchEventEngagements';
+import { useBatchEventEnterpriseMeta } from '../../hooks/useBatchEventEnterpriseMeta';
 
 export function HomePage() {
   const navigate = useNavigate();
+  const prefs = useOptionalPreferences();
+  const t = prefs?.t ?? ((_k: string, fb?: string) => fb || '');
   const [searchTerm, setSearchTerm] = useState('');
 
   const featuredQuery = useQuery({
@@ -35,6 +40,13 @@ export function HomePage() {
     },
   });
 
+  const allHomeEvents = [
+    ...(featuredQuery.data?.content ?? []),
+    ...(upcomingQuery.data?.content ?? []),
+  ];
+  const { engagements, updateEngagement } = useBatchEventEngagements(allHomeEvents);
+  const metaMap = useBatchEventEnterpriseMeta(allHomeEvents);
+
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     const q = searchTerm.trim();
@@ -47,11 +59,13 @@ export function HomePage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl">
             <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">
-              Discover extraordinary events. Enter seamlessly with verified QR tickets.
+              {t('hero.title', 'Discover extraordinary events. Enter seamlessly with verified QR tickets.')}
             </h1>
             <p className="mt-4 text-lg text-slate-300">
-              EventSphere connects event organizers and attendees with real-time seat inventory,
-              local and international payment gateways, and atomic QR gate validation.
+              {t(
+                'hero.subtitle',
+                'EventSphere connects event organizers and attendees with real-time seat inventory, local and international payment gateways, and atomic QR gate validation.'
+              )}
             </p>
 
             <form onSubmit={handleSearch} className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -69,10 +83,24 @@ export function HomePage() {
                 type="submit"
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white hover:bg-indigo-500"
               >
-                <span>Explore Events</span>
+                <span>{t('hero.cta', 'Explore Events')}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
+            <div className="mt-4 flex flex-wrap gap-2 text-xs">
+              <Link to="/events?maxPrice=0" className="rounded-full bg-white/10 px-3 py-1 font-medium text-indigo-100 hover:bg-white/20">
+                Free Events
+              </Link>
+              <Link to="/events?format=VIRTUAL" className="rounded-full bg-white/10 px-3 py-1 font-medium text-indigo-100 hover:bg-white/20">
+                Online &amp; Virtual
+              </Link>
+              <Link to="/events?format=HYBRID" className="rounded-full bg-white/10 px-3 py-1 font-medium text-indigo-100 hover:bg-white/20">
+                Hybrid Summits
+              </Link>
+              <Link to="/events?featured=true" className="rounded-full bg-white/10 px-3 py-1 font-medium text-indigo-100 hover:bg-white/20">
+                Featured Picks
+              </Link>
+            </div>
           </div>
         </div>
       </section>
@@ -139,7 +167,13 @@ export function HomePage() {
           </div>
           <div className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {featuredQuery.data.content.map((event) => (
-              <EventCard key={event.id} event={event} />
+              <EventCard
+                key={event.id}
+                event={event}
+                engagement={engagements[event.id]}
+                meta={metaMap[event.id]}
+                onEngagementChange={updateEngagement}
+              />
             ))}
           </div>
         </section>
@@ -171,7 +205,12 @@ export function HomePage() {
           ) : (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {upcomingQuery.data.content.map((event) => (
-                <EventCard key={event.id} event={event} />
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  engagement={engagements[event.id]}
+                  onEngagementChange={updateEngagement}
+                />
               ))}
             </div>
           )}

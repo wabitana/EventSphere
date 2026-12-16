@@ -66,6 +66,12 @@ public class Booking extends BaseEntity {
     @Column(name = "currency", nullable = false, length = 3)
     private String currency = "ETB";
 
+    @Column(name = "promo_code", length = 40)
+    private String promoCode;
+
+    @Column(name = "discount_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
     @Column(name = "idempotency_key", length = 128)
     private String idempotencyKey;
 

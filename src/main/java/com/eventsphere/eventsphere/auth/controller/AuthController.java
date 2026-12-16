@@ -10,6 +10,7 @@ import com.eventsphere.eventsphere.auth.dto.RegisterResponse;
 import com.eventsphere.eventsphere.auth.dto.ResendVerificationRequest;
 import com.eventsphere.eventsphere.auth.dto.ResetPasswordRequest;
 import com.eventsphere.eventsphere.auth.dto.VerifyEmailRequest;
+import com.eventsphere.eventsphere.auth.dto.VerifyTwoFactorRequest;
 import com.eventsphere.eventsphere.auth.security.SecurityUtils;
 import com.eventsphere.eventsphere.auth.service.AuthService;
 import com.eventsphere.eventsphere.common.dto.ApiResponse;
@@ -79,6 +80,20 @@ public class AuthController {
                 httpRequest.getHeader(HttpHeaders.USER_AGENT)
         );
         return ResponseEntity.ok(ApiResponse.ok("Signed in successfully", tokens));
+    }
+
+    @PostMapping("/verify-2fa")
+    @Operation(summary = "Complete two-factor authentication login challenge")
+    public ResponseEntity<ApiResponse<AuthTokensResponse>> verifyTwoFactor(
+            @Valid @RequestBody VerifyTwoFactorRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthTokensResponse tokens = authService.verifyTwoFactor(
+                request,
+                httpRequest.getRemoteAddr(),
+                httpRequest.getHeader(HttpHeaders.USER_AGENT)
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Two-factor authentication verified", tokens));
     }
 
     @PostMapping("/refresh")
