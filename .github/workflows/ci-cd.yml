@@ -92,7 +92,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Compose configuration
-        run: docker compose config -q
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          rm -f .env
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
